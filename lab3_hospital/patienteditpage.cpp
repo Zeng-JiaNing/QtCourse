@@ -15,6 +15,11 @@ PatientEditPage::PatientEditPage(QWidget *parent)
 
     connect(ui->btnSave,   &QPushButton::clicked, this, &PatientEditPage::onSaveClicked);
     connect(ui->btnCancel, &QPushButton::clicked, this, &PatientEditPage::cancelRequested);
+
+    // 表单里任一行按回车都直接保存，不用再去点按钮
+    connect(ui->editName,   &QLineEdit::returnPressed, this, &PatientEditPage::onSaveClicked);
+    connect(ui->editIdCard, &QLineEdit::returnPressed, this, &PatientEditPage::onSaveClicked);
+    connect(ui->editPhone,  &QLineEdit::returnPressed, this, &PatientEditPage::onSaveClicked);
 }
 
 PatientEditPage::~PatientEditPage()
