@@ -1,0 +1,89 @@
+-- ============================================================
+-- 医院诊疗信息管理系统 数据库脚本
+-- 库：hospital   表：Patient / User / Doctor / Department / History
+-- 在 MySQL 8.0 中执行： mysql -u root -p < schema.sql
+-- ============================================================
+
+CREATE DATABASE IF NOT EXISTS hospital
+    DEFAULT CHARACTER SET utf8mb4
+    DEFAULT COLLATE utf8mb4_general_ci;
+
+USE hospital;
+
+-- 患者表
+CREATE TABLE IF NOT EXISTS Patient (
+    ID               CHAR(32)     NOT NULL COMMENT '主键，程序用UUID生成',
+    ID_CARD          VARCHAR(18)  NOT NULL COMMENT '身份证号，唯一',
+    NAME             VARCHAR(20)  NOT NULL COMMENT '姓名',
+    SEX              TINYINT      NOT NULL DEFAULT 1 COMMENT '1=男 0=女',
+    DOB              DATE         NULL COMMENT '出生日期',
+    HEIGHT           DECIMAL(5,1) NULL COMMENT '身高(cm)',
+    WEIGHT           DECIMAL(5,1) NULL COMMENT '体重(kg)',
+    MOBILEPHONE      VARCHAR(11)  NULL COMMENT '手机号',
+    AGE              INT          NULL COMMENT '年龄，保存时按出生日期算好',
+    CREATEDTIMESTAMP DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (ID),
+    UNIQUE KEY uk_patient_idcard (ID_CARD)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='患者信息';
+
+-- 用户表（登录用）
+CREATE TABLE IF NOT EXISTS `User` (
+    ID       CHAR(32)    NOT NULL COMMENT '主键',
+    FULLNAME VARCHAR(20) NOT NULL COMMENT '真实姓名',
+    USERNAME VARCHAR(30) NOT NULL COMMENT '登录名，唯一',
+    PASSWORD VARCHAR(64) NOT NULL COMMENT '密码',
+    PRIMARY KEY (ID),
+    UNIQUE KEY uk_user_username (USERNAME)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统用户';
+
+-- 科室表（选做，本实验只建表）
+CREATE TABLE IF NOT EXISTS Department (
+    ID   CHAR(32)    NOT NULL,
+    NAME VARCHAR(30) NOT NULL,
+    PRIMARY KEY (ID),
+    UNIQUE KEY uk_department_name (NAME)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='科室';
+
+-- 医生表（选做，本实验只建表）
+CREATE TABLE IF NOT EXISTS Doctor (
+    ID            CHAR(32)   NOT NULL,
+    EMPLOYEENO    VARCHAR(30) NULL COMMENT '工号',
+    NAME          VARCHAR(20) NOT NULL,
+    DEPARTMENT_ID CHAR(32)   NULL COMMENT '所属科室',
+    PRIMARY KEY (ID),
+    KEY idx_doctor_dept (DEPARTMENT_ID),
+    CONSTRAINT fk_doctor_dept FOREIGN KEY (DEPARTMENT_ID)
+        REFERENCES Department (ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='医生';
+
+-- 操作记录表（选做，本实验只建表）
+CREATE TABLE IF NOT EXISTS History (
+    ID        CHAR(32)     NOT NULL,
+    USER_ID   CHAR(32)     NULL,
+    EVENT     VARCHAR(200) NULL,
+    TIMESTAMP DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (ID),
+    KEY idx_history_user (USER_ID),
+    CONSTRAINT fk_history_user FOREIGN KEY (USER_ID)
+        REFERENCES `User` (ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作记录';
+
+-- ============================================================
+-- 种子数据
+-- ============================================================
+
+-- 默认登录账号：admin / 123456
+INSERT INTO `User` (ID, FULLNAME, USERNAME, PASSWORD) VALUES
+('u0000000000000000000000000000001', '系统管理员', 'admin', '123456')
+ON DUPLICATE KEY UPDATE USERNAME = USERNAME;
+
+INSERT INTO Patient (ID, ID_CARD, NAME, SEX, DOB, HEIGHT, WEIGHT, MOBILEPHONE, AGE, CREATEDTIMESTAMP) VALUES
+('p0000000000000000000000000000001', '441900199003071234', '张伟',   1, '1990-03-07', 175.0, 70.5, '13800138001', 36, '2026-11-20 09:15:00'),
+('p0000000000000000000000000000002', '441900199205121234', '李娜',   0, '1992-05-12', 162.0, 52.0, '13800138002', 34, '2026-11-20 09:20:00'),
+('p0000000000000000000000000000003', '441900198811231234', '王强',   1, '1988-11-23', 178.0, 80.0, '13800138003', 38, '2026-11-21 10:02:00'),
+('p0000000000000000000000000000004', '441900200101081234', '刘洋',   1, '2001-01-08', 172.0, 65.0, '13800138004', 25, '2026-11-21 10:30:00'),
+('p0000000000000000000000000000005', '441900199507191234', '陈静',   0, '1995-07-19', 160.0, 48.5, '13800138005', 31, '2026-11-22 14:11:00'),
+('p0000000000000000000000000000006', '441900197912301234', '杨光',   1, '1979-12-30', 170.0, 75.0, '13800138006', 46, '2026-11-22 15:40:00'),
+('p0000000000000000000000000000007', '441900199809251234', '赵敏',   0, '1998-09-25', 165.0, 55.5, '13800138007', 28, '2026-11-23 08:55:00'),
+('p0000000000000000000000000000008', '441900198603161234', '周杰',   1, '1986-03-16', 180.0, 82.0, '13800138008', 40, '2026-11-23 16:20:00')
+ON DUPLICATE KEY UPDATE NAME = NAME;
