@@ -3,7 +3,9 @@
 #include "sexdelegate.h"
 
 #include <QHeaderView>
+#include <QKeySequence>
 #include <QMessageBox>
+#include <QShortcut>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlTableModel>
@@ -41,6 +43,17 @@ PatientPage::PatientPage(QWidget *parent)
     connect(ui->btnAdd,    &QPushButton::clicked, this, &PatientPage::addRequested);
     connect(ui->btnEdit,   &QPushButton::clicked, this, &PatientPage::editRequested);
     connect(ui->btnDelete, &QPushButton::clicked, this, &PatientPage::onDelete);
+
+    // 双击某一行直接进入修改，和点“修改”按钮等价
+    connect(ui->tablePatients, &QTableView::doubleClicked, this,
+            [this](const QModelIndex &index) {
+                if (index.isValid())
+                    emit editRequested();
+            });
+
+    // 选中一行后按 Delete 键也能删除（同样会弹确认框）
+    QShortcut *deleteShortcut = new QShortcut(QKeySequence::Delete, ui->tablePatients);
+    connect(deleteShortcut, &QShortcut::activated, this, &PatientPage::onDelete);
 }
 
 PatientPage::~PatientPage()
