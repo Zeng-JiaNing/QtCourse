@@ -39,6 +39,18 @@ void LoginPage::setUserNameField(const QString &name)
     ui->editPassword->setFocus();
 }
 
+void LoginPage::focusUserName()
+{
+    ui->editUser->setFocus();
+    ui->editUser->selectAll();
+}
+
+void LoginPage::focusPassword()
+{
+    ui->editPassword->setFocus();
+    ui->editPassword->selectAll();
+}
+
 void LoginPage::onLoginClicked()
 {
     emit loginRequested(ui->editUser->text().trimmed(),

@@ -84,9 +84,17 @@ void MainWindow::setPage(QWidget *page, const QString &title, bool showBack)
 // 返回一行说明对上了，一行都没有就是账号或密码错
 void MainWindow::handleLogin(const QString &username, const QString &password)
 {
-    if (username.isEmpty() || password.isEmpty()) {
+    // 缺哪项提示哪项，提示完把焦点放回对应输入框，改起来不用再点鼠标
+    if (username.isEmpty()) {
         QMessageBox::warning(this, QStringLiteral("登录失败"),
-                             QStringLiteral("请输入用户名和密码。"));
+                             QStringLiteral("请输入用户名。"));
+        loginPage->focusUserName();
+        return;
+    }
+    if (password.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("登录失败"),
+                             QStringLiteral("请输入密码。"));
+        loginPage->focusPassword();
         return;
     }
 
@@ -105,6 +113,7 @@ void MainWindow::handleLogin(const QString &username, const QString &password)
         QMessageBox::warning(this, QStringLiteral("登录失败"),
                              QStringLiteral("用户名或密码错误，请重试。"));
         loginPage->clearPassword();
+        loginPage->focusPassword();
         return;
     }
 
