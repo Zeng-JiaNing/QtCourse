@@ -29,6 +29,9 @@ public:
     explicit ChatServerWindow(QWidget *parent = nullptr);
     ~ChatServerWindow();
 
+    // 真正的启动逻辑，按钮和命令行参数（调试用）都走这里
+    bool startServer(quint16 port);
+
 private slots:
     // 启动/停止按钮：同一个按钮在两种状态间切换
     void onStartStopClicked();
@@ -36,6 +39,8 @@ private slots:
     void onNewConnection();
 
 private:
+    void stopServer();
+
     void addLog(const QString &text);   // 服务器日志（带时间戳）
     void updateOnlineCount();           // 刷新在线人数
 

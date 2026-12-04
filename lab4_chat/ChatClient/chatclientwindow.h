@@ -37,6 +37,8 @@ private:
     Ui::ChatClientWindow *ui;
     QTcpSocket *m_socket = nullptr;
     QByteArray m_buf;      // 半包缓冲
+    bool m_userClosing = false;   // 自己点的断开，不算“连接断了”
+    bool m_serverClosed = false;  // 收到了 serverstop，断开不用再提示
 };
 
 #endif // CHATCLIENTWINDOW_H

@@ -28,9 +28,18 @@ ChatClientWindow::ChatClientWindow(QWidget *parent)
             this, &ChatClientWindow::onConnected);
     connect(m_socket, &QTcpSocket::readyRead,
             this, &ChatClientWindow::onReadyRead);
-    // 连不上给明确提示（IP/端口错、服务器没开等）
+    // 连接错误分两类：对端正常关闭（自己断开/服务器关闭/服务器进程退出）
+    // 只安静复位界面；其余才真是故障，要给出明确原因
     connect(m_socket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::error),
-            this, [this](QAbstractSocket::SocketError) {
+            this, [this](QAbstractSocket::SocketError err) {
+        if (err == QAbstractSocket::RemoteHostClosedError) {
+            m_userClosing = false;
+            setConnected(false);
+            if (!m_serverClosed)
+                appendChat(QStringLiteral("[系统] 与服务器的连接已断开。"));
+            m_serverClosed = false;
+            return;
+        }
         ui->labelConn->setText(QStringLiteral("状态：连接失败"));
         appendChat(QStringLiteral("[系统] 连接失败：%1").arg(m_socket->errorString()));
         setConnected(false);
@@ -47,7 +56,8 @@ ChatClientWindow::~ChatClientWindow()
 void ChatClientWindow::onConnectClicked()
 {
     if (m_socket->state() == QAbstractSocket::ConnectedState) {
-        // 主动断开
+        // 主动断开：标记一下，RemoteHostClosed 提示就不用再弹了
+        m_userClosing = true;
         m_socket->disconnectFromHost();
         return;
     }
@@ -166,6 +176,23 @@ void ChatClientWindow::processMessage(const QByteArray &body)
         const QJsonArray users = obj.value(QStringLiteral("users")).toArray();
         for (const QJsonValue &value : users)
             ui->listUsers->addItem(value.toString());
+        return;
+    }
+
+    if (type == QLatin1String("error")) {
+        // 服务器拒绝（比如昵称被占用）：显示原因，断开重置界面
+        const QString text = obj.value(QStringLiteral("text")).toString();
+        appendChat(QStringLiteral("[系统] %1").arg(text));
+        m_socket->abort();
+        setConnected(false);
+        return;
+    }
+
+    if (type == QLatin1String("serverstop")) {
+        // 服务器主动关闭：提示后安静复位，后面 RemoteHostClosed 不再报错
+        appendChat(QStringLiteral("[系统] 服务器已关闭，连接断开。"));
+        m_serverClosed = true;
+        setConnected(false);
         return;
     }
 }

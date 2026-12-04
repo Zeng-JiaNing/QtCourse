@@ -29,46 +29,58 @@ ChatServerWindow::ChatServerWindow(QWidget *parent)
 
 ChatServerWindow::~ChatServerWindow()
 {
-    // 退出前把所有客户端连接关掉，避免残留半开连接
-    for (ClientSession *session : m_sessions) {
-        session->socket->disconnectFromHost();
-        delete session;
-    }
+    // 退出前把所有客户端连接关掉：abort 会立刻触发 disconnected，
+    // 统一走下面的清理逻辑，不在这里手动 delete，避免悬空指针
+    const QList<ClientSession *> sessions = m_sessions;
+    for (ClientSession *session : sessions)
+        session->socket->abort();
     delete ui;
 }
 
 void ChatServerWindow::onStartStopClicked()
 {
-    if (m_server->isListening()) {
-        // 停止：关闭监听并断开所有客户端
-        m_server->close();
-        for (ClientSession *session : m_sessions) {
-            addLog(QStringLiteral("断开客户端连接。"));
-            session->socket->disconnectFromHost();
-            delete session;
-        }
-        m_sessions.clear();
-        updateOnlineCount();
+    if (m_server->isListening())
+        stopServer();
+    else
+        startServer(quint16(ui->spinPort->value()));
+}
 
-        ui->btnStartStop->setText(QStringLiteral("启动服务器"));
-        ui->labelStatus->setText(QStringLiteral("状态：未启动"));
-        ui->spinPort->setEnabled(true);
-        addLog(QStringLiteral("服务器已停止。"));
-    } else {
-        const quint16 port = quint16(ui->spinPort->value());
-        // 监听失败给明确原因（比如端口被占用）
-        if (!m_server->listen(QHostAddress::Any, port)) {
-            addLog(QStringLiteral("启动失败：%1")
-                   .arg(m_server->errorString()));
-            return;
-        }
-        addLog(QStringLiteral("服务器启动，监听端口 %1。").arg(port));
-
-        ui->btnStartStop->setText(QStringLiteral("停止服务器"));
-        ui->labelStatus->setText(
-            QStringLiteral("状态：监听中（端口 %1）").arg(port));
-        ui->spinPort->setEnabled(false);
+bool ChatServerWindow::startServer(quint16 port)
+{
+    // 监听失败给明确原因（比如端口被占用）
+    if (!m_server->listen(QHostAddress::Any, port)) {
+        addLog(QStringLiteral("启动失败：%1")
+               .arg(m_server->errorString()));
+        return false;
     }
+    addLog(QStringLiteral("服务器启动，监听端口 %1。").arg(port));
+
+    ui->btnStartStop->setText(QStringLiteral("停止服务器"));
+    ui->labelStatus->setText(
+        QStringLiteral("状态：监听中（端口 %1）").arg(port));
+    ui->spinPort->setEnabled(false);
+    return true;
+}
+
+void ChatServerWindow::stopServer()
+{
+    // 先告诉大家服务器要关了，再断开所有人
+    const QJsonObject bye {
+        { QStringLiteral("type"), QStringLiteral("serverstop") }
+    };
+    broadcast(QJsonDocument(bye).toJson(QJsonDocument::Compact));
+
+    m_server->close();
+    // abort 触发 disconnected，清理（含离开广播）都由统一的槽完成
+    const QList<ClientSession *> sessions = m_sessions;
+    for (ClientSession *session : sessions)
+        session->socket->abort();
+    updateOnlineCount();
+
+    ui->btnStartStop->setText(QStringLiteral("启动服务器"));
+    ui->labelStatus->setText(QStringLiteral("状态：未启动"));
+    ui->spinPort->setEnabled(true);
+    addLog(QStringLiteral("服务器已停止。"));
 }
 
 void ChatServerWindow::onNewConnection()
@@ -83,12 +95,23 @@ void ChatServerWindow::onNewConnection()
         connect(socket, &QTcpSocket::readyRead, this, [this, session] {
             readFrame(session);
         });
-        // 客户端断开（含异常掉线）都走这里：移除会话，防止越积越多
+        // 客户端断开（主动退出、异常掉线、服务器停止）都统一走这里清理，
+        // 任何一种情况都不会让服务器崩溃，也不会留下死连接
         connect(socket, &QTcpSocket::disconnected, socket, [this, session] {
             m_sessions.removeOne(session);
+            if (!session->name.isEmpty()) {
+                addLog(QStringLiteral("「%1」离开了聊天室。").arg(session->name));
+                const QJsonObject sys {
+                    { QStringLiteral("type"), QStringLiteral("system") },
+                    { QStringLiteral("text"),
+                      QStringLiteral("「%1」离开了聊天室").arg(session->name) }
+                };
+                broadcast(QJsonDocument(sys).toJson(QJsonDocument::Compact));
+                broadcastUserlist();
+            } else {
+                addLog(QStringLiteral("一个未加入的客户端断开连接。"));
+            }
             updateOnlineCount();
-            addLog(QStringLiteral("一个客户端断开连接，剩余 %1 个。")
-                   .arg(m_sessions.size()));
             session->socket->deleteLater();
             delete session;
         });
@@ -162,6 +185,23 @@ void ChatServerWindow::processMessage(ClientSession *session, const QByteArray &
         if (name.isEmpty()) {
             addLog(QStringLiteral("一个客户端的昵称为空，已忽略。"));
             return;
+        }
+        // 昵称占用检查：重名会让用户列表和消息归属混乱，直接拒绝
+        for (ClientSession *other : m_sessions) {
+            if (other != session && other->name == name) {
+                addLog(QStringLiteral("昵称“%1”已被占用，拒绝接入。").arg(name));
+                const QJsonObject err {
+                    { QStringLiteral("type"), QStringLiteral("error") },
+                    { QStringLiteral("text"),
+                      QStringLiteral("昵称「%1」已被占用，请换一个昵称再连接。").arg(name) }
+                };
+                session->socket->write(
+                    packFrame(QJsonDocument(err).toJson(QJsonDocument::Compact)));
+                // 给对方一点时间收到提示，再由超时/关闭统一清理
+                session->socket->flush();
+                session->socket->disconnectFromHost();
+                return;
+            }
         }
         session->name = name;
         addLog(QStringLiteral("「%1」加入聊天室。").arg(name));
