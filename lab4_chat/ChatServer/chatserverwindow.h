@@ -41,10 +41,14 @@ private:
 
     // 协议帧 = 4字节大端长度 + 正文。packFrame 给正文加长度头
     static QByteArray packFrame(const QByteArray &body);
-    // 把正文广播给所有客户端（except 为空表示谁都收到）
+    // 把正文广播给所有客户端
     void broadcast(const QByteArray &body);
     // 从一条连接里按帧取数据，凑不齐整帧就先留在缓冲里
     void readFrame(ClientSession *session);
+    // 解析一个 JSON 帧（join / message），并做出响应
+    void processMessage(ClientSession *session, const QByteArray &body);
+    // 组装并发送当前在线用户列表（进/出都要同步给所有人）
+    void broadcastUserlist();
 
     Ui::ChatServerWindow *ui;
     QTcpServer *m_server = nullptr;

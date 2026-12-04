@@ -29,6 +29,10 @@ private:
     void setConnected(bool connected);     // 切换界面可用状态
     // TCP 是流式协议：从缓冲里按帧取数据，凑不齐整帧就先留着
     void readFrame();
+    // 解析服务器发来的一个 JSON 帧（message / system / userlist）
+    void processMessage(const QByteArray &body);
+    // 发送一个 JSON 帧（自动加长度头）
+    void sendJson(const QJsonObject &obj);
 
     Ui::ChatClientWindow *ui;
     QTcpSocket *m_socket = nullptr;

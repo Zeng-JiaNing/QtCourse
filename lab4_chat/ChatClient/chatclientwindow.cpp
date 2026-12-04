@@ -2,6 +2,9 @@
 #include "ui_chatclientwindow.h"
 
 #include <QAbstractSocket>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTcpSocket>
 #include <QtEndian>
 
@@ -51,9 +54,15 @@ void ChatClientWindow::onConnectClicked()
 
     const QString host = ui->editHost->text().trimmed();
     const quint16 port = quint16(ui->spinPort->value());
+    const QString name = ui->editName->text().trimmed();
 
     if (host.isEmpty()) {
         appendChat(QStringLiteral("[系统] 请先填写服务器地址。"));
+        return;
+    }
+    if (name.isEmpty()) {
+        appendChat(QStringLiteral("[系统] 请先填写昵称，再连接。"));
+        ui->editName->setFocus();
         return;
     }
 
@@ -68,6 +77,12 @@ void ChatClientWindow::onConnected()
 {
     setConnected(true);
     appendChat(QStringLiteral("[系统] 已连接到服务器。"));
+    // 连上第一件事：把昵称报给服务器（join），完成加入才有用户列表
+    QJsonObject join {
+        { QStringLiteral("type"), QStringLiteral("join") },
+        { QStringLiteral("user"), ui->editName->text().trimmed() }
+    };
+    sendJson(join);
 }
 
 void ChatClientWindow::onSendClicked()
@@ -79,14 +94,11 @@ void ChatClientWindow::onSendClicked()
     if (text.isEmpty())
         return;
 
-    // 帧 = 4字节大端长度 + 正文
-    const QByteArray body = text.toUtf8();
-    QByteArray frame;
-    frame.resize(4);
-    qToBigEndian<quint32>(quint32(body.size()), frame.data());
-    frame.append(body);
-    m_socket->write(frame);
-
+    QJsonObject msg {
+        { QStringLiteral("type"), QStringLiteral("message") },
+        { QStringLiteral("text"), text }
+    };
+    sendJson(msg);
     ui->editInput->clear();
 }
 
@@ -94,6 +106,17 @@ void ChatClientWindow::onReadyRead()
 {
     m_buf += m_socket->readAll();
     readFrame();
+}
+
+void ChatClientWindow::sendJson(const QJsonObject &obj)
+{
+    // 帧 = 4字节大端长度 + JSON 正文
+    const QByteArray body = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    QByteArray frame;
+    frame.resize(4);
+    qToBigEndian<quint32>(quint32(body.size()), frame.data());
+    frame.append(body);
+    m_socket->write(frame);
 }
 
 void ChatClientWindow::readFrame()
@@ -108,8 +131,42 @@ void ChatClientWindow::readFrame()
         const QByteArray body = m_buf.mid(4, int(size));
         m_buf.remove(0, int(4 + size));
 
-        // 本阶段先按纯文本显示；JSON 协议在后面替换这里
-        appendChat(QString::fromUtf8(body));
+        processMessage(body);
+    }
+}
+
+// 服务器发来的 JSON 有三种：群聊(message)、系统消息(system)、用户列表(userlist)
+void ChatClientWindow::processMessage(const QByteArray &body)
+{
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
+    if (!doc.isObject()) {
+        appendChat(QStringLiteral("[系统] 收到无法解析的数据，已忽略。"));
+        return;
+    }
+
+    const QJsonObject obj = doc.object();
+    const QString type = obj.value(QStringLiteral("type")).toString();
+
+    if (type == QLatin1String("message")) {
+        const QString user = obj.value(QStringLiteral("user")).toString();
+        const QString text = obj.value(QStringLiteral("text")).toString();
+        appendChat(QStringLiteral("%1：%2").arg(user, text));
+        return;
+    }
+
+    if (type == QLatin1String("system")) {
+        const QString text = obj.value(QStringLiteral("text")).toString();
+        appendChat(QStringLiteral("[系统] %1").arg(text));
+        return;
+    }
+
+    if (type == QLatin1String("userlist")) {
+        ui->listUsers->clear();
+        const QJsonArray users = obj.value(QStringLiteral("users")).toArray();
+        for (const QJsonValue &value : users)
+            ui->listUsers->addItem(value.toString());
+        return;
     }
 }
 

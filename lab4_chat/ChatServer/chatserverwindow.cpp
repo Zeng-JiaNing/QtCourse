@@ -3,6 +3,9 @@
 
 #include <QDateTime>
 #include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QtEndian>
@@ -131,10 +134,85 @@ void ChatServerWindow::readFrame(ClientSession *session)
         const QByteArray body = session->buf.mid(4, int(size));
         session->buf.remove(0, int(4 + size));
 
-        // 本阶段先按纯文本广播；JSON 协议在后面替换这里
-        broadcast(body);
-        addLog(QStringLiteral("广播消息（%1 字节）。").arg(body.size()));
+        processMessage(session, body);
     }
+}
+
+// 客户端发来的 JSON 只有两种：加入(join) 和 群聊(message)
+// {"type":"join","user":"昵称"}
+// {"type":"message","text":"内容"}
+void ChatServerWindow::processMessage(ClientSession *session, const QByteArray &body)
+{
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
+    if (!doc.isObject()) {
+        addLog(QStringLiteral("收到无法解析的数据（JSON 错误：%1），已忽略。")
+               .arg(parseError.errorString()));
+        return;
+    }
+
+    const QJsonObject obj = doc.object();
+    const QString type = obj.value(QStringLiteral("type")).toString();
+
+    if (type == QLatin1String("join")) {
+        // 已经加入过就不再处理，避免重复广播
+        if (!session->name.isEmpty())
+            return;
+        const QString name = obj.value(QStringLiteral("user")).toString().trimmed();
+        if (name.isEmpty()) {
+            addLog(QStringLiteral("一个客户端的昵称为空，已忽略。"));
+            return;
+        }
+        session->name = name;
+        addLog(QStringLiteral("「%1」加入聊天室。").arg(name));
+        broadcastUserlist();
+        const QJsonObject sys {
+            { QStringLiteral("type"), QStringLiteral("system") },
+            { QStringLiteral("text"), QStringLiteral("「%1」进入了聊天室").arg(name) }
+        };
+        broadcast(QJsonDocument(sys).toJson(QJsonDocument::Compact));
+        return;
+    }
+
+    if (type == QLatin1String("message")) {
+        // 还没完成加入就发言的，直接忽略，防止匿名消息
+        if (session->name.isEmpty())
+            return;
+        const QString text = obj.value(QStringLiteral("text")).toString();
+        if (text.isEmpty())
+            return;
+        const QString user = session->name;
+        addLog(QStringLiteral("「%1」：%2").arg(user, text));
+        // 广播时把发言者带上，客户端才知道这行是谁说的；
+        // 内容用 QJsonObject 组装，用户输入引号也不会弄坏 JSON
+        const QJsonObject reply {
+            { QStringLiteral("type"), QStringLiteral("message") },
+            { QStringLiteral("user"), user },
+            { QStringLiteral("text"), text }
+        };
+        broadcast(QJsonDocument(reply).toJson(QJsonDocument::Compact));
+        return;
+    }
+
+    addLog(QStringLiteral("收到未知的消息类型“%1”，已忽略。").arg(type));
+}
+
+// 把当前的昵称列表拼成 userlist JSON 发给所有客户端，
+// 进人、退人都靠这一句同步，保证各家列表一致
+void ChatServerWindow::broadcastUserlist()
+{
+    QStringList names;
+    for (ClientSession *session : m_sessions) {
+        // 还没发 join 的连接没有昵称，不进列表
+        if (!session->name.isEmpty())
+            names << session->name;
+    }
+
+    const QJsonObject obj {
+        { QStringLiteral("type"), QStringLiteral("userlist") },
+        { QStringLiteral("users"), QJsonArray::fromStringList(names) }
+    };
+    broadcast(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
 void ChatServerWindow::addLog(const QString &text)
